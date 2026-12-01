@@ -23,14 +23,17 @@ def student_path():
     return f"/api/v1/students/{uuid4().hex}"
 
 
-def upload(client, path, html):
+def upload(client, path, html, headers=None):
     return client.post(
-        f"{path}/history/import", files={"file": ("transcript.html", html, "text/html")}
+        f"{path}/history/import",
+        headers=headers,
+        files={"file": ("transcript.html", html, "text/html")},
     )
 
 
-def test_history_import_reads_all_course_tables_and_deduplicates(client):
+def test_history_import_reads_all_course_tables_and_deduplicates(client, authorize):
     path = student_path()
+    authorize(client, path.rsplit("/", 1)[1])
     html = "<table><tr><td>Other transcript metadata</td></tr></table>" + transcript(
         ("Completed", "COSC-1046", "Programming", "P", "23F", "6"),
         ("Completed", "COSC-1047", "Programming II", "A", "24W", "3"),
@@ -67,8 +70,9 @@ def test_history_import_reads_all_course_tables_and_deduplicates(client):
     }
 
 
-def test_history_and_plan_lifecycle(client):
+def test_history_and_plan_lifecycle(client, authorize):
     path = student_path()
+    authorize(client, path.rsplit("/", 1)[1])
     original = transcript(("Completed", "COSC-1046", "Programming", "80", "23F", "3"))
     assert upload(client, path, original).status_code == 201
 
@@ -96,8 +100,9 @@ def test_history_and_plan_lifecycle(client):
     assert client.get(f"{path}/profile").json()["plan"] == []
 
 
-def test_unknown_student_and_wrong_verbs(client):
+def test_unknown_student_and_wrong_verbs(client, authorize):
     path = student_path()
+    authorize(client, path.rsplit("/", 1)[1])
     assert upload(client, path, "<p>No transcript table</p>").status_code == 400
     assert client.get(f"{path}/profile").status_code == 404
     assert client.put(f"{path}/history", json={"history": []}).status_code == 404
@@ -106,22 +111,23 @@ def test_unknown_student_and_wrong_verbs(client):
     assert client.put(f"{path}/plan", json={"planned_courses": []}).status_code == 404
     assert client.delete(f"{path}/plan").status_code == 404
     assert client.get(f"{path}/history/import").status_code == 405
-    assert client.get(f"{path}/plan").status_code == 405
+    assert client.get(f"{path}/plan").status_code == 404
     assert client.post(f"{path}/profile").status_code == 405
 
 
-def test_concurrent_uploads_remain_isolated(client):
+def test_concurrent_uploads_remain_isolated(client, authorize):
     paths = [student_path(), student_path()]
     codes = ["COSC-1046", "MATH-1001"]
+    headers = {path: authorize(client, path.rsplit("/", 1)[1], False) for path in paths}
 
     def import_student(path, code):
         html = transcript(("Completed", code, "Course title", "90", "23F", "3"))
-        assert upload(client, path, html).status_code == 201
+        assert upload(client, path, html, headers[path]).status_code == 201
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(import_student, paths, codes))
 
     for path, code in zip(paths, codes):
-        assert client.get(f"{path}/profile").json()["history"] == [
-            history_item(code, "23F", 3, "Completed")
-        ]
+        assert client.get(f"{path}/profile", headers=headers[path]).json()[
+            "history"
+        ] == [history_item(code, "23F", 3, "Completed")]

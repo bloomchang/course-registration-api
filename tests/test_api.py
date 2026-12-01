@@ -48,7 +48,7 @@ def test_catalog_rejects_invalid_files(client, html):
     assert upload_catalog(client, html).status_code == 400
 
 
-def test_audit_report_uses_imported_catalog_history_and_plan(client):
+def test_audit_report_uses_imported_catalog_history_and_plan(client, authorize):
     catalog = """<table>
         <tr><td>TEST-1000</td><td>Foundation</td><td>3</td><td></td><td></td></tr>
         <tr><td>TEST 2000</td><td>Next course</td><td>4</td><td>test-1000</td><td></td></tr>
@@ -59,6 +59,7 @@ def test_audit_report_uses_imported_catalog_history_and_plan(client):
 
     student_id = uuid4().hex
     path = f"/api/v1/students/{student_id}"
+    authorize(client, student_id)
     transcript = """<table>
         <tr><th>Status</th><th>Course</th><th>Title</th><th>Grade</th><th>Term</th><th>Credits</th></tr>
         <tr><td>Attempted</td><td>TEST1000</td><td>Foundation</td><td>F</td><td>25F</td><td>0</td></tr>
