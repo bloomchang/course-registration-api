@@ -14,6 +14,7 @@ from fastapi import (
 )
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
+from security import require_owner, require_owner_or_admin
 
 router = APIRouter(prefix="/api/v1/students/{student_id}")
 TRANSCRIPT_COLUMNS = {"status", "course", "grade", "term", "credits"}
@@ -116,7 +117,7 @@ def get_student(student_id: str, request: Request) -> StudentRecord:
 CurrentStudent = Annotated[StudentRecord, Depends(get_student)]
 
 
-@router.post("/history/import", status_code=201)
+@router.post("/history/import", status_code=201, dependencies=[Depends(require_owner)])
 async def import_history(
     student_id: str, request: Request, file: Annotated[UploadFile, File()]
 ):
@@ -156,6 +157,11 @@ def clear_plan(student: CurrentStudent):
     return Response(status_code=204)
 
 
-@router.get("/profile")
+@router.get("/profile", dependencies=[Depends(require_owner_or_admin)])
 def get_profile(student_id: str, student: CurrentStudent):
     return {"student_id": student_id, "history": student.history, "plan": student.plan}
+
+
+@router.get("/plan", dependencies=[Depends(require_owner_or_admin)])
+def get_plan(student_id: str, student: CurrentStudent):
+    return {"student_id": student_id, "planned_courses": student.plan}

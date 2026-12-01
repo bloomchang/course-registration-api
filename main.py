@@ -1,12 +1,18 @@
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, UploadFile
 
 from audit import COURSE_CODE, build_audit_report, normalize_code
 from students import CurrentStudent, router as student_router
+from security import initialize_auth, require_owner_or_admin, router as auth_router
+from rate_limit import SlidingWindowLimiter, limit_audit
+from recommendations import build_recommendations
 
 app = FastAPI()
 app.state.students = {}
 app.state.catalog = {}
+initialize_auth(app)
+app.state.audit_limiter = SlidingWindowLimiter()
+app.include_router(auth_router)
 app.include_router(student_router)
 
 
@@ -96,9 +102,22 @@ def get_course(course_code: str):
     return course
 
 
-@app.get("/api/v1/students/{student_id}/audit-report")
+@app.get(
+    "/api/v1/students/{student_id}/audit-report", dependencies=[Depends(limit_audit)]
+)
 def audit_report(student_id: str, student: CurrentStudent, strict: bool = False):
     try:
         return build_audit_report(student_id, student, app.state.catalog, strict)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get(
+    "/api/v1/students/{student_id}/recommendations",
+    dependencies=[Depends(require_owner_or_admin)],
+)
+def recommendations(student_id: str, student: CurrentStudent):
+    try:
+        return build_recommendations(student_id, student, app.state.catalog)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
